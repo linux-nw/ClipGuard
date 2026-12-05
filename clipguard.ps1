@@ -4,14 +4,13 @@
   Runs in the tray, checks every copied text and replaces detected secrets with [REDACTED].
   No matter where you paste afterwards (AI chat, forum, ticket, Teams): the secret is already gone.
 
-  Detection in 5 layers:
+  Detection in 4 layers (no guessing by "looks random" - only known formats and context):
    1. Fixed formats      ~180 own rules (Azure/Entra/SharePoint, GitHub, AI providers, home server, hashes ...)
    2. Keyword + value    password=..., "client_secret": "...", --token ..., <Password>...</Password>, cookies, headers
-   3. Entropy            long random strings without a known format
-   4. Remembered secrets every detected secret (and everything your password manager copies) is remembered in RAM
+   3. Remembered secrets every detected secret (and everything your password manager copies) is remembered in RAM
                          until exit and then also redacted in variations: upper/lower case, URL-encoded, Base64, Hex,
                          JSON/XML/shell-escaped, line-wrapped, as a fragment (first/last 16 characters)
-   5. gitleaks rules     optional: load the ~220 maintained gitleaks rules via the tray menu
+   4. gitleaks rules     optional: load the ~220 maintained gitleaks rules via the tray menu
 
   How it works:
    Everything detected is replaced immediately - in the middle of text as well as a single value (Ctrl+V gives [REDACTED]).
@@ -245,6 +244,7 @@ F ::: Airtable-PAT ::: \bpat[A-Za-z0-9]{10,}\.[0-9a-f]{40,}
 
 # ---------- Azure keys with built-in signature, further formats ----------
 F ::: Azure-Key (Signatur) ::: (?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{20,}(?:\+ASt|ACDb|\+ASb|\+AEh|\+ARm|AIoT|AzCa|AzSe|AzFu|\+ACR|AZEG|APIM|\+ABa|JQQJ99)[A-Za-z0-9+/_-]{2,}={0,2}
+F ::: Azure-Key (64 Byte Base64, 88 Zeichen) ::: (?<![A-Za-z0-9+/_-])[A-Za-z0-9+/]{86}==(?![A-Za-z0-9+/=_-])
 F ::: Entra-Refresh-Token/Auth-Code ::: (?<![A-Za-z0-9._-])[01]\.A[A-Za-z0-9_-]{60,}(?:\.[A-Za-z0-9_-]{10,})*
 F ::: StaticWebApp-Token ::: \b[0-9a-f]{40,}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{9,}\b
 F ::: DeepL-Key ::: \b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:fx\b
@@ -258,7 +258,7 @@ W ::: mysql -pPasswort ::: (?i)\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-d
 W ::: sqlcmd -P ::: \b(?i:sqlcmd|bcp|osql|isql|tsql)(?-i)\b[^\r\n|;&]*?\s-P\s*(?<q>["']?)(?<s>[^\s"']+)\k<q>
 W ::: Schluessel (zwei Worte) ::: (?i)\b(?:secret|private|api|access|recovery|geheim\w*|wiederherstellungs\w*|temporary access|zugangs\w*)[ -](?:key|schl\S{1,2}ssel|code|token|pass)\s*[:=]\s*(?<q>["']?)(?<s>[^\s"']{6,})\k<q>
 
-W ::: Schluessel direkt im Satz ::: (?i)\b(?:passwor[dt]|kennwort|token|secret|api[- ]?key|key|schl\S{1,2}ssel)[ \t]+(?-i:(?<s>(?=[A-Za-z0-9_.~+/=-]*\d)(?=[A-Za-z0-9_.~+/=-]*[a-z])(?=[A-Za-z0-9_.~+/=-]*[A-Z])[A-Za-z0-9_.~+/=-]{12,}|(?=[a-z0-9]*\d[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{20,}))(?![A-Za-z0-9])
+W ::: Schluessel direkt im Satz ::: (?i)\b(?:passwor[dt]|kennwort|token|secret|api[- ]?key|key|schl\S{1,2}ssel)[ \t]*:?[ \t]+(?-i:(?<s>(?=[A-Za-z0-9_.~+/=-]*\d)(?=[A-Za-z0-9_.~+/=-]*[a-z])(?=[A-Za-z0-9_.~+/=-]*[A-Z])[A-Za-z0-9_.~+/=-]{12,}|(?=[a-z0-9]*\d[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{20,}))(?![A-Za-z0-9])
 B ::: Variable key = "..." ::: (?i)(?<![A-Za-z0-9_.-])\$?(?:key|schl\S{1,2}ssel|api|auth)["']?[ \t]*(?:=|:)[ \t]*["'](?<s>[^"'\s]{12,})["']
 W ::: Bicep-Parameter ::: (?i)\bparam\s+\w*(?:passw|secret|token|key|pwd|cred)\w*\s+string\s*=\s*'(?<s>[^'\r\n]{4,})'
 W ::: Terraform-Variable ::: (?is)\bvariable\s+"[^"]*(?:passw|secret|token|key|pwd|cred)[^"]*"\s*\{[^{}]*?\bdefault\s*=\s*"(?<s>[^"\r\n]{4,})"
@@ -287,8 +287,6 @@ foreach ($w in 'password,passwort,kennwort,secret,token,string,text,true,false,n
 
 $script:RxPlatzhalter = New-Object regex '(?i)^(?:dein|deine|your|mein|meine|my|ihr|some|new|neues|old|altes)[-_ A-Za-z]*$|(?-i:^(?:[A-Z]?[a-z]+|[A-Z]+)(?:[-_](?:[A-Z]?[a-z]+|[A-Z]+))+$)|example|beispiel|placeholder|platzhalter|change-?me|dummy|todo|^x{3,}|^\*{3,}|^\.{3,}|^-+$|^_+$|REDACTED'
 $script:RxCode        = New-Object regex '^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$|^[A-Za-z_][A-Za-z0-9_]*::|^(?:os|process|env|secrets|vars|config|settings|self|this|args|params|request|req|response|res|data|options|opts)\b'
-$script:RxUrl         = New-Object regex '(?i)\b(?:https?|ftp|file)://[^\s"''<>]+'
-$script:RxEntropie    = New-Object regex '(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{20,60000}={0,2}(?![A-Za-z0-9+/_=-])'
 $script:RxKarte       = New-Object regex '(?<![\d.,-])(?:\d[ -]?){12,18}\d(?![\d.,-])'
 $script:RxKartenTyp   = New-Object regex '^(?:4\d{12}(?:\d{3})?|5[1-5]\d{14}|2[2-7]\d{14}|3[47]\d{13}|6(?:011|5\d\d)\d{12})$'
 
@@ -377,55 +375,6 @@ function Get-Entropie([string]$s) {
     return $e
 }
 
-# Does a token look random?  Mixed case (aB3...) from 20 characters, single case (ab3... / AB3...) from 30 characters.
-# ---------- Randomness detection ----------
-$script:Bigramme = New-Object 'System.Collections.Generic.HashSet[string]'
-foreach ($b in 'ab ac ad al am an ap ar as at bl ca ce ch ck co ct da de di ea ec ed eg el em en er es et ex fi fo ge gr ha he ic id ie ig il im in io is it ke la le li ll lo lt ma me mi mp na nc nd ne ng ni no ns nt od ol om on op or ot ou pa pe pl po pr pt ra re ri ro rr rs rt se si so ss st ta te th ti to tr ts ty ul um un ur ut va ve wi yp'.Split(' ')) { [void]$script:Bigramme.Add($b) }
-
-function Test-Zufall([string]$v) {
-    $t = $v.TrimEnd('=')
-    if ($t -match '^[0-9a-fA-F-]+$') { return $false }          # hashes, GUIDs, commit IDs: handled by their own stage
-    # Alphabet/charset sequences (abcdef..., bcdeEfFgG...) are not random
-    $kleinT = $t.ToLowerInvariant(); $sortiert = 0
-    for ($i = 1; $i -lt $kleinT.Length; $i++) { if ($kleinT[$i - 1] -le $kleinT[$i]) { $sortiert++ } }
-    if ($t.Length -ge 8 -and ($sortiert / ($t.Length - 1)) -ge 0.85) { return $false }
-    $stuecke = @($t -split '[_-]')
-    $teile = @($stuecke | Where-Object { $_ -cmatch '^(?:\d{4,}|[a-z]{4,}|[A-Z]{4,}|[A-Z][a-z]{3,})$' })
-    if ($teile.Count -ge 2) { return $false }                   # file names, identifiers made of words/date blocks
-    $z  = ([regex]::Matches($t, '\d')).Count
-    $kl = $t -cmatch '[a-z]'
-    $gr = $t -cmatch '[A-Z]'
-    $e  = Get-Entropie $t
-    if ($kl -and $gr) {
-        if ($t.Length -ge 24) { if ($z -ge 2 -and $e -ge 4.0) { return $true } }
-        elseif ($z -ge 3 -and $e -ge 3.9) { return $true }
-        # Without (enough) digits: real identifiers consist of words, random strings do not
-        if ($t.Length -lt 20 -or $e -lt 3.5) { return $false }
-        foreach ($s in $stuecke) { if ($s.Length -ge 8 -and $s -cmatch '^[a-z]*(?:[A-Z][a-z]{2,}){2,}$') { return $false } }
-        $an = ([regex]::Matches($t, '[A-Za-z0-9]')).Count
-        $lang = 0
-        foreach ($m in [regex]::Matches($t, '[a-z]{3,}')) { $lang += $m.Length }
-        $w = $lang / [math]::Max(1, $an)                        # share of characters in lowercase runs (words)
-        if ($w -lt 0.45) { return $true }
-        if ($w -ge 0.65) { return $false }
-        $paare = [regex]::Matches($t, '(?=([A-Za-z]{2}))')
-        if ($paare.Count -lt 10) { return $false }
-        $gut = 0
-        foreach ($p in $paare) { if ($script:Bigramme.Contains($p.Groups[1].Value.ToLowerInvariant())) { $gut++ } }
-        return (($gut / $paare.Count) -le 0.34)
-    }
-    if ($t.Length -lt 30 -or -not ($kl -or $gr)) { return $false }
-    $anteil = $z / $t.Length
-    if ($anteil -lt 0.15 -or $anteil -gt 0.85) { return $false }
-    $wechsel = ([regex]::Matches($t, '(?<=[A-Za-z])\d|(?<=\d)[A-Za-z]')).Count
-    return ($wechsel -ge 8 -and $e -ge 3.6)
-}
-
-function Test-Bereich($Liste, [int]$Index) {
-    foreach ($u in $Liste) { if ($Index -ge $u.Index -and $Index -lt ($u.Index + $u.Length)) { return $true } }
-    return $false
-}
-
 # ---------- Decoding ("math"): Base64, Hex, Base32, Base85, gzip/zlib/zip, escapes ----------
 $script:Unlesbar = [string][char]0xFFFF + 'UNLESBAR'
 $script:RxB64Kand   = New-Object regex '(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{16,60000}={0,2}(?![A-Za-z0-9+/_=-])'
@@ -440,10 +389,6 @@ $script:RxUUKand    = New-Object regex 'begin [0-7]{3} \S+\r?\n((?:[\x20-\x60]{1
 $script:RxEscape    = New-Object regex '%[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}|\\x[0-9a-fA-F]{2}|&#[xX][0-9a-fA-F]{1,4};|&#\d{1,5};|&(?:amp|lt|gt|quot|apos);'
 $script:RxEscLaufVor  = New-Object regex '(?:(?:%[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}|\\x[0-9a-fA-F]{2}|&#[xX]?[0-9a-fA-F]{1,5};)){3,}$', ([System.Text.RegularExpressions.RegexOptions]::RightToLeft)
 $script:RxEscLaufNach = New-Object regex '\G(?:(?:%[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}|\\x[0-9a-fA-F]{2}|&#[xX]?[0-9a-fA-F]{1,5};)){3,}'
-$script:RxOeffentlich = New-Object regex '-----BEGIN (?<a>CERTIFICATE|PUBLIC KEY|RSA PUBLIC KEY|CERTIFICATE REQUEST|NEW CERTIFICATE REQUEST|X509 CRL|PGP PUBLIC KEY BLOCK|PGP SIGNATURE)-----[\s\S]*?-----END \k<a>-----|\b(?:ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-nistp\d+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) AAAA[A-Za-z0-9+/=]+|data:(?:image|font|audio|video)/[\w.+-]+;base64,[A-Za-z0-9+/=]+'
-$script:RxHexNackt  = New-Object regex '(?<![A-Za-z0-9_+/.-])[0-9a-fA-F]{32,}(?![A-Za-z0-9_+/=-])(?!\.\.)'
-$script:RxHashKontext = New-Object regex '(?i)(?:sha-?\d{0,3}|md5|hash|hashes|checksum|pr\S{1,2}fsumme|digest|commit|merge|parent|tree|blob|rev|revision|etag|thumbprint|fingerprint|fingerabdruck|checkout|cherry-pick|revert|reset|bisect|show|tag|git \S+|\bids?|guid|uuid|trace|span|object)[\s\W]{0,20}$'
-$script:RxSymbol    = New-Object regex '(?<![^\s"''`(>|])[A-Za-z0-9][A-Za-z0-9._~\[\]:?@=+/-]{22,62}[A-Za-z0-9~_\[\]=+/@?:.-](?=$|[\s"''`)<|]|[,;!](?:\s|$))'
 
 function Test-Lesbar([string]$s) {
     if (-not $s -or $s.Length -lt 4) { return $false }
@@ -818,65 +763,7 @@ function Find-Secrets([string]$Text, [int]$Tiefe = 0, [bool]$NurFest = $false) {
         if ($script:RxKartenTyp.IsMatch($z) -and (Test-Luhn $z)) { Add-Span $sp $m.Index $m.Length 'Kreditkarte' }
     }
 
-    # 4) Entropy: long random strings without a known format (not in URLs, not in public certificates/SSH public keys)
-    $urls = @($script:RxUrl.Matches($Text))
-    $oeff = @($script:RxOeffentlich.Matches($Text))
-    foreach ($m in $script:RxEntropie.Matches($Text)) {
-        $v = $m.Value
-        if ($v -match '^sha\d{1,3}-') { continue }
-        $form = ($v -cmatch '^(?:[A-Za-z0-9+/]{43}=|[A-Za-z0-9+/]{86}==)$')      # 32- or 64-byte keys (Azure Storage, Service Bus, WireGuard ...)
-        if (-not $form) {
-            if ($v.IndexOf('/') -ge 0) {
-                $seg  = @($v.TrimEnd('=') -split '/' | Where-Object { $_.Length -ge 3 })
-                $wort = @($seg | Where-Object { $_ -cmatch '^(?:[A-Za-z][a-z]+(?:[A-Z][a-z]+)*|[a-z0-9_+-]+|[A-Z0-9_+-]+)$' })
-                if ($seg.Count -eq 0 -or ($wort.Count * 2) -ge $seg.Count) { continue }     # paths
-                if (-not (Test-Zufall ($v -replace '[/+]', ''))) { continue }
-            } elseif (-not (Test-Zufall $v)) { continue }
-        }
-        if (Test-Bereich $urls $m.Index) { continue }
-        if (Test-Bereich $oeff $m.Index) { continue }
-        $davor = $Text.Substring([math]::Max(0, $m.Index - 12), [math]::Min(12, $m.Index))
-        if ($davor -match '(?i)sha\d{1,3}[-:=]\s*$|integrity\W*$|base64,$|\\$') { continue }
-        $ende = $m.Index + $m.Length
-        $nach = $Text.Substring($ende, [math]::Min(8, $Text.Length - $ende))
-        if ($nach -cmatch '^\.[a-z0-9]{2,5}(?![A-Za-z0-9_.-])') { continue }                # file name with extension
-        Add-Span $sp $m.Index $m.Length 'Zufallsstring'
-    }
-
-    # 4b) Hex keys of 32+ characters without hash/ID context (API keys of many services are plain hex)
-    foreach ($m in $script:RxHexNackt.Matches($Text)) {
-        $v = $m.Value
-        if (($v -cmatch '[a-f]' -and $v -cmatch '[A-F]') -or $v -match '^\d+$') { continue }
-        if ((Get-Entropie $v) -lt 3.0) { continue }
-        if ((Test-Bereich $urls $m.Index) -or (Test-Bereich $oeff $m.Index)) { continue }
-        $davor = $Text.Substring([math]::Max(0, $m.Index - 48), [math]::Min(48, $m.Index))
-        if ($script:RxHashKontext.IsMatch($davor) -or $davor -match '(?i)sha-?\d|md5|hash|checksum|digest|pr\S{1,2}fsumme') { continue }
-        $ende = $m.Index + $m.Length
-        $nach = $Text.Substring($ende, [math]::Min(60, $Text.Length - $ende))
-        if ($nach -match '^[ \t]+\*?[\w.\\/:-]+\.\w{1,5}(?:\s|$)') { continue }             # output of md5sum/sha256sum: hash + file name
-        Add-Span $sp $m.Index $m.Length 'Hex-Schluessel'
-    }
-
-    # 4c) Random strings with special characters (old Entra client secrets, generated passwords)
-    foreach ($m in $script:RxSymbol.Matches($Text)) {
-        $v = $m.Value
-        if ($v -cnotmatch '[a-z]' -or $v -cnotmatch '[A-Z]') { continue }
-        $sym = ([regex]::Matches($v, '[^A-Za-z0-9]')).Count
-        $zif = ([regex]::Matches($v, '\d')).Count
-        if ($sym -lt 1 -or ($zif -lt 2 -and $sym -lt 2) -or ($zif -lt 1 -and $sym -lt 4)) { continue }
-        if ($v -cmatch '\.[a-z]{2,4}$') { continue }                                        # file name
-        if ($v -match '://|=>|->|::|//|@[\w-]+\.[a-z]{2,}$|^\w+=\w+$') { continue }
-        $wort = $false                                                                      # contains words?
-        foreach ($l in [regex]::Matches($v, '[A-Z]?[a-z]{5,}|[A-Z]{6,}')) {
-            $pp = [regex]::Matches($l.Value, '(?=([A-Za-z]{2}))'); $g = 0
-            foreach ($q in $pp) { if ($script:Bigramme.Contains($q.Groups[1].Value.ToLowerInvariant())) { $g++ } }
-            if (($g / $pp.Count) -ge 0.6) { $wort = $true; break }
-        }
-        if ($wort) { continue }
-        if ((Get-Entropie $v) -lt 4.0) { continue }
-        if ((Test-Bereich $urls $m.Index) -or (Test-Bereich $oeff $m.Index)) { continue }
-        Add-Span $sp $m.Index $m.Length 'Zufallsstring (Sonderzeichen)'
-    }
+    # 4) Random-looking strings without context are deliberately NOT redacted anymore (too many false positives).
     }
 
     # 5) gitleaks rules (only if a keyword of the rule occurs in the text)
@@ -1110,19 +997,16 @@ if ($SelbstTest) {
         @('Wi-Fi netsh',         ("    Sicherheitsschluessel  : Vorhanden`n    Key Content            : " + "Sonnen" + "blume2026"), 'Sonnenblume'),
         @('XML',                ('<Credentials><Username>svc</Username><Password>' + 'Pa$$' + 'w0rd!' + '</Password></Credentials>'), 'w0rd!'),
         @('Sentence',               ('ey das Passwort ist ' + 'Banane' + '#77 falls du es brauchst'), 'Banane#77'),
-        @('Random string',      ('hier der key vom Kollegen: ' + 'Zk9' + $z40 + ' bitte testen'), 'Zk9aB3'),
         @('Stripe',             ('stripe listen --api-key ' + 'sk_' + 'test_' + '4eC39HqLyjWDarjtT1zdp7dc'), '4eC39'),
         @('Discord webhook',    ('WEBHOOK=https://discord.com/api/webhooks/123456789012345678/' + $z40 + $z40), '/aB3dE6'),
         @('Teams webhook',      ('Der Flow postet an https://contoso.webhook.office.com/webhookb2/' + $hex + '@' + $hex + '/IncomingWebhook/' + $hex + '/' + $hex), 'webhookb2'),
         @('Credit card',        'Karte: 4111 1111 1111 1111 gueltig bis 12/29', '4111 1111'),
-        @('Hex key in sentence',    ('Der API-Key vom Jellyfin ist uebrigens ' + $hex + ' falls du ihn brauchst'), $hex),
         @('Sonarr-XML',         ('<Config><Port>8989</Port><ApiKey>' + $hex + '</ApiKey></Config>'), $hex),
         @('Paperless token',    ('curl -H "Authorization: Token ' + $hex + 'a1b2c3d4" http://homeserver:8000/api/documents/'), $hex),
         @('Proxmox',            ('Authorization: PVEAPIToken=root@pam!monitoring=' + '12345678-abcd-4321-abcd-1234567890ab'), '12345678-abcd'),
         @('Beszel-UUID',        ('BESZEL_TOKEN: ' + '0a1b2c3d-1111-4222-8333-444455556666'), '0a1b2c3d'),
         @('Compose',            ("    environment:`n      - TZ=Europe/Berlin`n      - AUTHENTIK_SECRET_KEY=" + "qwertzuiop" + "asdfghjkl`n      - PG_PASS=" + "supergeheim"), 'qwertzuiopasdfghjkl'),
         @('Lowercase key',('immich key: ' + 'k3j9x7q2m8v4n6b1z5c0p9w8r7t6y5u4i3o2a1s' + ' (read only)'), 'k3j9x7'),
-        @('Short mixed key',     ('pin fuer den hub: ' + 'Xk3Lm9Qw2Zr8Tn5Vb7Ya' + ' ok?'), 'Xk3Lm9'),
         @('Anthropic in chat',  ('hier mein key ' + 'sk-ant-' + 'api03-' + $z40 + '-' + $z40 + 'AA' + ' warum geht der nicht'), 'sk-ant'),
         @('NTLM',               ('Administrator:500:aad3b435b51404eeaad3b435b51404ee:' + '31d6cfe0d16ae931b73c59d7e0c089c0' + ':::'), '31d6cfe0')
     )
@@ -1152,7 +1036,6 @@ if ($SelbstTest) {
         @('Reversed',        ('x6202#' + 'remmoS' + '=drowssap'), 'remmoS'),
         @('Hex key in sentence',    ('der key ' + $hex + ' geht nicht mehr'), $hex),
         @('Bare storage key',  ('Wert aus dem Portal: ' + $key88), $z40),
-        @('Letters only',     ('Rz' + 'YUUDQjhygbCMEPkBlRngnfAIvfqZhPuCoA'), 'hygbCMEP'),
         @('Old Entra secret',   ('neues secret: ' + '8pMeLHp]MZhFGZCZ3' + 'fiBT1clq:Rl73MRSL'), 'MZhFGZCZ'),
         @('Refresh token',      ('0.A' + 'RwA' + $z40 + $z40 + $z40), $z40),
         @('LAPS with special chars',  ('Password            : ' + 'u3tL;Nuz]I' + '&7s,Xl'), 'Nuz]I'),
@@ -1201,7 +1084,9 @@ if ($SelbstTest) {
         @('Long identifiers',   'getElementsByClassNameAndAttributeValueFromDocumentFragment Microsoft.Graph.Authentication.Commands.ConnectMgGraphCommandExtensionsInternal'),
         @('Azure-IDs',          'Tenant-ID: 72f988bf-86f1-41af-91ab-2d7cd011db47 /subscriptions/0b1f6471-1bf0-4dda-aec3-cb9272f09590/resourceGroups/rg-prod'),
         @('Byte list harmless', '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] und 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08'),
-        @('Base64 harmless',     'SGVsbG8gV2VsdA==')
+        @('Base64 harmless',     'SGVsbG8gV2VsdA=='),
+        @('Random-looking IDs',  'Build 7f3KqZ9xLm2PvR8tW4yB, Request-ID Zk9aB3dE6gH9jK2mN5pQ8sT1vW4yZ7cF und Video dQw4w9WgXcQ'),
+        @('Hex without context', 'Wert 0123456789abcdef0123456789abcdef aus der Liste')
     )
     foreach ($t in $soll) {
         $script:Gemerkt.Clear()
@@ -1219,12 +1104,9 @@ if ($SelbstTest) {
     Write-Host ""
     # --- Single copied secrets: are now ALWAYS redacted (the original is in Win+V) ---
     $script:Gemerkt.Clear()
-    $einzel = 'Kx7' + $z40
-    $r1 = Protect-Text $einzel
-    $r2 = Protect-Text "Fehler beim Login mit $einzel am Server"
     $ak = 'sk-ant-' + 'api03-' + $z40 + '_' + $z40 + '-AA'
+    $r2 = Protect-Text "Fehler beim Login mit $ak am Server"
     $einzelne = @(
-        @('Random string alone', $einzel),
         @('Anthropic key alone', $ak),
         @('Entra secret alone',  ('abc8Q~' + 'dEfGhIjKlMnOpQrStUvWxYz0123456789a')),
         @('Nextcloud password alone',  'aB3dE-fG6hJ-kL9mN-pQ2rS-tU5vW'),
@@ -1238,7 +1120,7 @@ if ($SelbstTest) {
         if ($r.Nackt -and $r.Geaendert -and $r.Text -eq '[REDACTED]') { $ok++; Write-Host ("  +     {0,-22} -> [REDACTED]" -f $t[0]) -ForegroundColor Green }
         else { $fail++; Write-Host ("  FAIL  {0,-22} -> {1}" -f $t[0], $r.Text) -ForegroundColor Red }
     }
-    if ($r2.Geaendert -and -not $r2.Text.Contains($einzel)) { $ok++; Write-Host "  +     Secret in running text redacted" -ForegroundColor Green }
+    if ($r2.Geaendert -and -not $r2.Text.Contains($ak)) { $ok++; Write-Host "  +     Secret in running text redacted" -ForegroundColor Green }
     else { $fail++; Write-Host "  FAIL  Secret in running text: $($r2.Text)" -ForegroundColor Red }
 
     # --- Detected = remembered: later also on its own and in variations ---

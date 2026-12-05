@@ -12,11 +12,12 @@ The original stays in the Windows clipboard history (`Win+V`) and can be restore
 
 1. **Fixed formats**: around 180 own rules (Azure/Entra/SharePoint, GitHub, AI providers, home server services, hashes, key files ...)
 2. **Keyword + value**: `password=...`, `"client_secret": "..."`, `--token ...`, `<Password>...</Password>`, cookies, headers
-3. **Entropy**: long random strings without a known format
-4. **Remembered secrets**: every detected secret (and everything a password manager copies) is kept in RAM until exit and is then also redacted in variations: upper/lower case, URL-encoded, Base64, Hex, JSON/XML/shell-escaped, line-wrapped, as a fragment
-5. **gitleaks rules** (optional): the maintained rules from [gitleaks](https://github.com/gitleaks/gitleaks) can be downloaded
+3. **Remembered secrets**: every detected secret (and everything a password manager copies) is kept in RAM until exit and is then also redacted in variations: upper/lower case, URL-encoded, Base64, Hex, JSON/XML/shell-escaped, line-wrapped, as a fragment
+4. **gitleaks rules** (optional): the maintained rules from [gitleaks](https://github.com/gitleaks/gitleaks) can be downloaded
 
 Encoded content (Base64, Hex, gzip, URL encoding, Unicode escapes ...) is decoded before checking.
+
+Strings that merely *look* random (IDs, hashes, build numbers ...) are left alone on purpose: ClipGuard only redacts known formats and values next to a keyword, so it doesn't eat half of your logs.
 
 ---
 
