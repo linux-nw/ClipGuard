@@ -888,10 +888,10 @@ function Test-Ungewoehnlich([string]$wort) {
 # Returns the password inside a whitespace-free piece of text, or nothing
 function Get-PasswortWort([string]$stueck) {
     $w = $stueck.Trim('.', ',', ';', ':', '"', "'", '`', '*', '_', '~')
-    $w = $w -replace '(?<=\p{L})[!?]+$', ''
+    if ($w -notmatch '\d') { $w = $w -replace '(?<=\p{L})[!?]+$', '' }                      # "Hallo!" yes, "Ab3defgh!" keeps its mark
     if ($w.Length -lt 8 -or $w.Length -gt 64) { return }
     foreach ($art in '\p{Ll}', '\p{Lu}', '\d') { if ($w -cnotmatch $art) { return } }
-    if ($w.Substring(1) -notmatch '[!@#$%^&*+?~\u00A7\u20AC\u00B0]') { return }               # a leading $ or @ is a variable or a handle
+    if (($w -replace '^[$@]', '') -notmatch '[!@#$%^&*+?~\u00A7\u20AC\u00B0]') { return }        # a leading $ or @ is a variable or a handle
     if ($w -match '[\\/()\[\]{}<>=|"`]|::|->|\?\.|&&|%[0-9A-Fa-f]{2}') { return }             # path, link, code, URL encoding
     if ($w.Length -ge 20 -and $w -match '^[A-Za-z0-9+]+$') { return }                        # base64 block (certificate, image)
     if ($w -match '^[^@]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$') { return }                    # e-mail address
@@ -1149,6 +1149,8 @@ if ($SelbstTest) {
     $soll += @(
         @('Password alone',      ('P@s$' + 'wort1chen'),                              'wort1chen'),
         @('Password in text',    ('nimm einfach ' + 'P@s$' + 'wort1chen' + ', geht dann'), 'wort1chen'),
+        @('Symbol in front',     ('!QA' + 'Z2wsx'),                                    'Z2wsx'),
+        @('Mark at the end',     ('L58' + 'jkdjP!'),                                   'jkdjP'),
         @('Password with symbol', ('Zugang: ' + 'Blume#' + 'Topf42'),                 'Topf42')
     )
     foreach ($t in $soll) {
