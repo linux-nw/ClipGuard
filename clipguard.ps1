@@ -863,20 +863,40 @@ function Get-Varianten([string]$s) {
 }
 
 <#  Gatekeeper for copies that carry the "password manager" clipboard marker. Dictation tools, launchers and other
-    programs set that marker too, so the marker alone must not turn a path or a command into a remembered secret.
-    Only the shape of the value decides: a password is one piece, mixes character kinds and is not an address.  #>
+    programs set that marker too, so the marker alone must not turn a path or a sentence into a remembered secret.
+    Only the shape of the value decides: it has to be written in a way nobody writes normal text.  #>
+function Test-Ungewoehnlich([string]$wort) {
+    $w = $wort.Trim('.', ',', ';', ':', '?', '"', "'", '(', ')')
+    $w = $w -replace '(?<=\p{L})!+$', ''                                                    # "Hallo!" is normal writing
+    if ($w.Length -lt 4) { return $false }
+    if ($w -cmatch '^[vV]?\d+(?:\.\d+)+[\w.+-]*$') { return $false }                       # version number, IP address
+    if ($w -cmatch '^[\w-]+(?:\.[\w-]+)*\.[a-z][a-z0-9]{0,5}$') { return $false }          # file or host name
+    $arten = 0
+    foreach ($art in '\p{Ll}', '\p{Lu}', '\d', '[^\p{L}\d\-_]') { if ($w -cmatch $art) { $arten++ } }
+    if ($arten -ge 3) { return $true }                                                      # Sommer2026, P@ssword
+    if ($w -cmatch '\p{L}(?:\d|[^\p{L}\d\s\-_.''/\\:])+\p{L}') { return $true }            # p4sswort, pass$wort
+    $teile = [regex]::Matches($w, '\p{Lu}?\p{Ll}+|\p{Lu}+(?!\p{Ll})')                      # hAlLoWeLt: constant case flipping
+    return ($w -cmatch '^\p{L}+$' -and $teile.Count -ge 4 -and ($w.Length / $teile.Count) -lt 2.5)
+}
+
 function Test-Passwortartig([string]$s) {
     $s = $s.Trim().Trim('"', "'", '`')
     if ($s.Length -lt 8 -or $s.Length -gt 512) { return $false }
-    if ($s -match '\s') { return $false }                                                   # commands, sentences
+    if ($s -match '[\r\n]') { return $false }
     if ($s -match '^(?:[A-Za-z]:(?:[\\/]|$)|\\\\|\.{0,2}[\\/]|~[\\/]|%\w+%|\$env:)') { return $false }        # file system paths
     if ($s -match '^[A-Za-z][A-Za-z0-9+.-]+://' -and $s -notmatch '://[^/]*:[^/]*@') { return $false }   # URL without password
-    if ($s -match '^[^@:]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$') { return $false }            # e-mail address / user name
-    if ($s -cmatch '^[\w-]+(?:\.[\w-]+)*\.[a-z][a-z0-9]{0,5}$') { return $false }               # file or host name
-    $arten = 0
-    foreach ($art in '[a-z]', '[A-Z]', '\d', '[^A-Za-z0-9]') { if ($s -cmatch $art) { $arten++ } }
-    if ($arten -lt 2) { return $false }                                                     # plain word or plain number
-    return (Test-Wert $s $false)                                                            # placeholder, variable, code, word-word
+    if ($s -match '^[^@\s:]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$') { return $false }         # e-mail address / user name
+
+    $woerter = @($s -split '\s+')
+    if ($woerter.Count -eq 1) { return ((Test-Ungewoehnlich $s) -and (Test-Wert $s $true)) }
+
+    # Passphrase with spaces: short, not a command line, and visibly not a normal sentence
+    if ($woerter.Count -gt 8 -or $s.Length -gt 80) { return $false }
+    if ($s -match '(?:^|\s)(?:--?[A-Za-z]|[A-Za-z]:\\|\.{0,2}[\\/]|[A-Za-z]+://)|[|<>]|^PS ') { return $false }
+    $woerter = @($woerter | Where-Object { $_ -notmatch '^\d+(?:[.:/-]\d+)+[.,;:!?)]*$' })      # dates and times are normal writing
+    foreach ($w in $woerter) { if (Test-Ungewoehnlich $w) { return $true } }
+    $rest = ($woerter -join ' ') -replace '(?<=\p{L})[.,;:!?]+(?=\s|$)', '' -replace '[\-_."''(),]', ''      # ordinary punctuation does not count
+    return ($rest -cmatch '\p{Ll}' -and $rest -cmatch '\p{Lu}' -and $rest -cmatch '\d' -and $rest -cmatch '[^\p{L}\d\s]')
 }
 
 function Add-Gemerkt([string]$s) {
@@ -1175,12 +1195,14 @@ if ($SelbstTest) {
     $script:Gemerkt.Clear()
     $harmlos = @('X:\VideoPS', 'npm run autostart', 'C:\Users\max\Desktop', '\\server\share\ordner', './build/output',
                  'https://go.microsoft.com/fwlink/?LinkID=135170', 'max.muster@example.org', 'clipguard.ps1',
-                 'homeserver.fritz.box', 'autostart', 'health-sync', '135170991')
+                 'homeserver.fritz.box', 'autostart', 'health-sync', '135170991', 'v0.15.0-rc.1', 'PowerShell', 'getClipboardData',
+                 'Ich komme um 15 Uhr.', 'Hallo Max, wie geht es dir heute?', 'git commit -m Fix2', 'Das Meeting ist am 25.12.2026!')
     foreach ($h in $harmlos) {
         if (-not (Test-Passwortartig $h)) { $ok++; Write-Host ("  +     not remembered: {0}" -f $h) -ForegroundColor Green }
         else { $fail++; Write-Host ("  WRONG remembered: {0}" -f $h) -ForegroundColor Yellow }
     }
-    foreach ($h in @(('Sommer' + '2026!'), ('aB3dE-fG6hJ-kL9mN-pQ2rS-tU5vW'), ('Tr0ub4dor' + '&3xy'), ('kX9#mP2$vL7qR4' + '.wz'), ('x7Kp2mQ9' + 'vB4nT6wZ'))) {
+    foreach ($h in @(('Sommer' + '2026!'), ('aB3dE-fG6hJ-kL9mN-pQ2rS-tU5vW'), ('Tr0ub4dor' + '&3xy'), ('kX9#mP2$vL7qR4' + '.wz'), ('x7Kp2mQ9' + 'vB4nT6wZ'),
+                     ('Blauer Hund ' + '7 # Mond'), ('mein Haus' + ' Gr4ben heute'), ('Sommer ' + '2026!'), ('hAlLo' + 'WeLtXy'), ('P@ss' + 'wortchen'))) {
         if (Test-Passwortartig $h) { $ok++; Write-Host ("  +     remembered: password with {0} characters" -f $h.Length) -ForegroundColor Green }
         else { $fail++; Write-Host ("  FAIL  password with {0} characters not remembered" -f $h.Length) -ForegroundColor Red }
     }
