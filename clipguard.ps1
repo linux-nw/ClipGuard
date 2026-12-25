@@ -97,7 +97,7 @@ F ::: SharePoint-TempAuth ::: (?i)[?&]tempauth=(?<s>[^&\s"'<>]+)
 F ::: SharePoint-FormDigest ::: \b0x[0-9A-F]{64,},\d{1,2} [A-Z][a-z]{2} \d{4} \d\d:\d\d:\d\d -0000
 W ::: ConvertTo-SecureString ::: (?i)ConvertTo-SecureString\s+(?:-String\s+)?(?<q>["'])(?<s>[^"'\r\n]+)\k<q>
 F ::: BitLocker-Wiederherstellungsschluessel ::: (?<![\d-])\d{6}(?:-\d{6}){7}(?![\d-])
-F ::: 5x5-Schluessel (Nextcloud-App-Passwort/Produktkey) ::: (?<![A-Za-z0-9-])(?=[A-Za-z0-9-]*[A-Z0-9])[A-Za-z0-9]{5}(?:-[A-Za-z0-9]{5}){4}(?![A-Za-z0-9-])
+F ::: 5x5-Schluessel (Nextcloud-App-Passwort/Produktkey) ::: (?<![A-Za-z0-9-])(?=[A-Za-z0-9-]*[A-Z0-9])(?!(?:(?:[A-Z]?[a-z]+|[A-Z]+|[0-9]+)(?:-|(?![A-Za-z0-9-]))){5})[A-Za-z0-9]{5}(?:-[A-Za-z0-9]{5}){4}(?![A-Za-z0-9-])
 W ::: WLAN-Schluessel (XML) ::: (?i)<keyMaterial>(?<s>[^<]+)</keyMaterial>
 W ::: WLAN-Schluessel (netsh) ::: (?im)^\s*(?:Schl\S{1,2}sselinhalt|Key Content)\s*:\s*(?<s>\S.*?)\s*$
 W ::: net user ::: (?i)\bnet\s+user\s+\S+\s+(?<s>[^\s/*]\S*)\s+/add
@@ -862,6 +862,23 @@ function Get-Varianten([string]$s) {
     return @($v | Where-Object { $_.Length -ge 8 } | Select-Object -Unique)
 }
 
+<#  Gatekeeper for copies that carry the "password manager" clipboard marker. Dictation tools, launchers and other
+    programs set that marker too, so the marker alone must not turn a path or a command into a remembered secret.
+    Only the shape of the value decides: a password is one piece, mixes character kinds and is not an address.  #>
+function Test-Passwortartig([string]$s) {
+    $s = $s.Trim().Trim('"', "'", '`')
+    if ($s.Length -lt 8 -or $s.Length -gt 512) { return $false }
+    if ($s -match '\s') { return $false }                                                   # commands, sentences
+    if ($s -match '^(?:[A-Za-z]:(?:[\\/]|$)|\\\\|\.{0,2}[\\/]|~[\\/]|%\w+%|\$env:)') { return $false }        # file system paths
+    if ($s -match '^[A-Za-z][A-Za-z0-9+.-]+://' -and $s -notmatch '://[^/]*:[^/]*@') { return $false }   # URL without password
+    if ($s -match '^[^@:]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$') { return $false }            # e-mail address / user name
+    if ($s -cmatch '^[\w-]+(?:\.[\w-]+)*\.[a-z][a-z0-9]{0,5}$') { return $false }               # file or host name
+    $arten = 0
+    foreach ($art in '[a-z]', '[A-Z]', '\d', '[^A-Za-z0-9]') { if ($s -cmatch $art) { $arten++ } }
+    if ($arten -lt 2) { return $false }                                                     # plain word or plain number
+    return (Test-Wert $s $false)                                                            # placeholder, variable, code, word-word
+}
+
 function Add-Gemerkt([string]$s) {
     $s = $s.Trim()
     if ($s.Length -lt 8 -or $s.Length -gt 1024) { return }
@@ -1086,6 +1103,7 @@ if ($SelbstTest) {
         @('Byte list harmless', '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] und 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08'),
         @('Base64 harmless',     'SGVsbG8gV2VsdA=='),
         @('Random-looking IDs',  'Build 7f3KqZ9xLm2PvR8tW4yB, Request-ID Zk9aB3dE6gH9jK2mN5pQ8sT1vW4yZ7cF und Video dQw4w9WgXcQ'),
+        @('Hyphenated words',    'Ordner Unter-ander-ander-erste-zweit liegt im Downloads'),
         @('Hex without context', 'Wert 0123456789abcdef0123456789abcdef aus der Liste')
     )
     foreach ($t in $soll) {
@@ -1153,6 +1171,20 @@ if ($SelbstTest) {
         if ($r.Geaendert -and -not $r.Text.ToLower().Contains($t[2].ToLower())) { $ok++; Write-Host ("  +     Variation: {0}" -f $t[0]) -ForegroundColor Green }
         else { $fail++; Write-Host ("  FAIL  Variation: {0} -> {1}" -f $t[0], $r.Text) -ForegroundColor Red }
     }
+    # --- Marked copies: only password-shaped values may be remembered (false positives seen in real use) ---
+    $script:Gemerkt.Clear()
+    $harmlos = @('X:\VideoPS', 'npm run autostart', 'C:\Users\max\Desktop', '\\server\share\ordner', './build/output',
+                 'https://go.microsoft.com/fwlink/?LinkID=135170', 'max.muster@example.org', 'clipguard.ps1',
+                 'homeserver.fritz.box', 'autostart', 'health-sync', '135170991')
+    foreach ($h in $harmlos) {
+        if (-not (Test-Passwortartig $h)) { $ok++; Write-Host ("  +     not remembered: {0}" -f $h) -ForegroundColor Green }
+        else { $fail++; Write-Host ("  WRONG remembered: {0}" -f $h) -ForegroundColor Yellow }
+    }
+    foreach ($h in @(('Sommer' + '2026!'), ('aB3dE-fG6hJ-kL9mN-pQ2rS-tU5vW'), ('Tr0ub4dor' + '&3xy'), ('kX9#mP2$vL7qR4' + '.wz'), ('x7Kp2mQ9' + 'vB4nT6wZ'))) {
+        if (Test-Passwortartig $h) { $ok++; Write-Host ("  +     remembered: password with {0} characters" -f $h.Length) -ForegroundColor Green }
+        else { $fail++; Write-Host ("  FAIL  password with {0} characters not remembered" -f $h.Length) -ForegroundColor Red }
+    }
+
     $r4 = Protect-Text $r2.Text
     if (-not $r4.Geaendert) { $ok++; Write-Host "  +     Already redacted text stays stable" -ForegroundColor Green } else { $fail++; Write-Host "  FAIL  not idempotent: $($r4.Text)" -ForegroundColor Red }
     $script:Gemerkt.Clear()
@@ -1373,8 +1405,14 @@ function script:Invoke-Pruefung {
     if (-not $c -or -not $c.Text) { return }
     $text = $c.Text
 
-    if ($c.Passwortmanager) {            # password manager copy: never touch (logins would break), but remember
-        if ($text.Length -le 512 -and $text -notmatch "[\r\n]") { Add-Gemerkt $text }
+    if ($c.Passwortmanager) {            # marked as password manager copy: never touch (logins would break)
+        $wer = Get-Besitzer               # the log shows who set the marker and the length, never the content
+        if (Test-Passwortartig $text) {
+            Add-Gemerkt $text
+            Write-Protokoll "Markierte Kopie gemerkt (Besitzer: $wer, $($text.Length) Zeichen)"
+        } else {
+            Write-Protokoll "Markierte Kopie nicht gemerkt, sieht nicht nach Passwort aus (Besitzer: $wer, $($text.Length) Zeichen)"
+        }
         return
     }
 

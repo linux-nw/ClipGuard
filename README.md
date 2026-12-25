@@ -55,7 +55,7 @@ Limits:
 
 - Images, screenshots and copied files are not checked
 - A single password without a format (e.g. `Sommer2026!`) is not detected on first copy
-- Copies from password managers (Bitwarden, KeePass ...) are never changed, only remembered
+- Copies from password managers (Bitwarden, KeePass ...) are never changed, only remembered. Because other programs set the same clipboard marker, only password-shaped values are remembered (no spaces, paths, links, addresses or plain words). A passphrase with spaces can be added with **Merken**
 
 ---
 
