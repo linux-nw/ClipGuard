@@ -12,8 +12,9 @@ The original stays in the Windows clipboard history (`Win+V`) and can be restore
 
 1. **Fixed formats**: around 180 own rules (Azure/Entra/SharePoint, GitHub, AI providers, home server services, hashes, key files ...)
 2. **Keyword + value**: `password=...`, `"client_secret": "..."`, `--token ...`, `<Password>...</Password>`, cookies, headers
-3. **Remembered secrets**: every detected secret (and everything a password manager copies) is kept in RAM until exit and is then also redacted in variations: upper/lower case, URL-encoded, Base64, Hex, JSON/XML/shell-escaped, line-wrapped, as a fragment
-4. **gitleaks rules** (optional): the maintained rules from [gitleaks](https://github.com/gitleaks/gitleaks) can be downloaded
+3. **Password spelling**: one word of 8 to 64 characters that mixes upper case, lower case, digit and symbol (paths, links, code and e-mail addresses are excluded)
+4. **Remembered secrets**: every detected secret (and everything a password manager copies) is kept in RAM until exit and is then also redacted in variations: upper/lower case, URL-encoded, Base64, Hex, JSON/XML/shell-escaped, line-wrapped, as a fragment
+5. **gitleaks rules** (optional): the maintained rules from [gitleaks](https://github.com/gitleaks/gitleaks) can be downloaded
 
 Encoded content (Base64, Hex, gzip, URL encoding, Unicode escapes ...) is decoded before checking.
 
@@ -54,7 +55,7 @@ copy it and use **Merken** (remember) in the status window instead.
 Limits:
 
 - Images, screenshots and copied files are not checked
-- A single password without a format (e.g. `Sommer2026!`) is not detected on first copy
+- A single password without a format is only detected if it mixes all four character kinds; `Sommer2026` is not
 - Copies from password managers (Bitwarden, KeePass ...) are never changed, only remembered. Because other programs set the same clipboard marker, only values written unlike normal text are remembered (mixed character kinds, digits or symbols inside words, also passphrases with spaces). Plain words such as `correct horse battery` can be added with **Merken**
 
 ---

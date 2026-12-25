@@ -285,6 +285,7 @@ foreach ($w in 'count,limit,length,len,type,types,url,uri,endpoint,name,names,id
 $script:WertNein = New-Object 'System.Collections.Generic.HashSet[string]'
 foreach ($w in 'password,passwort,kennwort,secret,token,string,text,true,false,null,none,undefined,nil,required,optional,yes,no,ja,nein,hidden,redacted,env,file,prompt,bearer,basic,oauth,oauth2,api_key,apikey,jwt,key,value,wert,leer,empty,changeme,geheim,******,unknown,default,auto,required,invalid,expired,missing,falsch,richtig,wrong,correct,ungueltig,abgelaufen,fehlt'.Split(',')) { [void]$script:WertNein.Add($w) }
 
+$script:RxWort        = New-Object regex '\S{8,}'
 $script:RxPlatzhalter = New-Object regex '(?i)^(?:dein|deine|your|mein|meine|my|ihr|some|new|neues|old|altes)[-_ A-Za-z]*$|(?-i:^(?:[A-Z]?[a-z]+|[A-Z]+)(?:[-_](?:[A-Z]?[a-z]+|[A-Z]+))+$)|example|beispiel|placeholder|platzhalter|change-?me|dummy|todo|^x{3,}|^\*{3,}|^\.{3,}|^-+$|^_+$|REDACTED'
 $script:RxCode        = New-Object regex '^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$|^[A-Za-z_][A-Za-z0-9_]*::|^(?:os|process|env|secrets|vars|config|settings|self|this|args|params|request|req|response|res|data|options|opts)\b'
 $script:RxKarte       = New-Object regex '(?<![\d.,-])(?:\d[ -]?){12,18}\d(?![\d.,-])'
@@ -763,7 +764,12 @@ function Find-Secrets([string]$Text, [int]$Tiefe = 0, [bool]$NurFest = $false) {
         if ($script:RxKartenTyp.IsMatch($z) -and (Test-Luhn $z)) { Add-Span $sp $m.Index $m.Length 'Kreditkarte' }
     }
 
-    # 4) Random-looking strings without context are deliberately NOT redacted anymore (too many false positives).
+    # 4) Words written like a password: upper case, lower case, digit AND symbol in one piece.
+    #    Deliberately this strict: looser "looks random" checks redacted far too much.
+    foreach ($m in $script:RxWort.Matches($Text)) {
+        $w = Get-PasswortWort $m.Value
+        if ($w) { Add-Span $sp ($m.Index + $m.Value.IndexOf($w)) $w.Length 'Passwort-Schreibweise' }
+    }
     }
 
     # 5) gitleaks rules (only if a keyword of the rule occurs in the text)
@@ -877,6 +883,19 @@ function Test-Ungewoehnlich([string]$wort) {
     if ($w -cmatch '\p{L}(?:\d|[^\p{L}\d\s\-_.''/\\:])+\p{L}') { return $true }            # p4sswort, pass$wort
     $teile = [regex]::Matches($w, '\p{Lu}?\p{Ll}+|\p{Lu}+(?!\p{Ll})')                      # hAlLoWeLt: constant case flipping
     return ($w -cmatch '^\p{L}+$' -and $teile.Count -ge 4 -and ($w.Length / $teile.Count) -lt 2.5)
+}
+
+# Returns the password inside a whitespace-free piece of text, or nothing
+function Get-PasswortWort([string]$stueck) {
+    $w = $stueck.Trim('.', ',', ';', ':', '"', "'", '`', '*', '_', '~')
+    $w = $w -replace '(?<=\p{L})[!?]+$', ''
+    if ($w.Length -lt 8 -or $w.Length -gt 64) { return }
+    foreach ($art in '\p{Ll}', '\p{Lu}', '\d') { if ($w -cnotmatch $art) { return } }
+    if ($w.Substring(1) -notmatch '[!@#$%^&*+?~\u00A7\u20AC\u00B0]') { return }               # a leading $ or @ is a variable or a handle
+    if ($w -match '[\\/()\[\]{}<>=|"`]|::|->|\?\.|&&|%[0-9A-Fa-f]{2}') { return }             # path, link, code, URL encoding
+    if ($w.Length -ge 20 -and $w -match '^[A-Za-z0-9+]+$') { return }                        # base64 block (certificate, image)
+    if ($w -match '^[^@]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$') { return }                    # e-mail address
+    return $w
 }
 
 function Test-Passwortartig([string]$s) {
@@ -1124,7 +1143,13 @@ if ($SelbstTest) {
         @('Base64 harmless',     'SGVsbG8gV2VsdA=='),
         @('Random-looking IDs',  'Build 7f3KqZ9xLm2PvR8tW4yB, Request-ID Zk9aB3dE6gH9jK2mN5pQ8sT1vW4yZ7cF und Video dQw4w9WgXcQ'),
         @('Hyphenated words',    'Ordner Unter-ander-ander-erste-zweit liegt im Downloads'),
+        @('Code and addresses',  '$ItemId2 = $env:Path1; if(x!=Y1){ } C:\\Temp\\Ab1#x https://x.de/A1b#Abschnitt Max.Muster1+news@example.org @UserName1 **Version2**'),
         @('Hex without context', 'Wert 0123456789abcdef0123456789abcdef aus der Liste')
+    )
+    $soll += @(
+        @('Password alone',      ('P@s$' + 'wort1chen'),                              'wort1chen'),
+        @('Password in text',    ('nimm einfach ' + 'P@s$' + 'wort1chen' + ', geht dann'), 'wort1chen'),
+        @('Password with symbol', ('Zugang: ' + 'Blume#' + 'Topf42'),                 'Topf42')
     )
     foreach ($t in $soll) {
         $script:Gemerkt.Clear()
